@@ -1,9 +1,12 @@
 import * as THREE from 'three';
-import type { Partie } from '../core/partie';
+import { BONUS, type BonusId } from '../core/bonus';
+import { DUREE_COMBO, type Partie } from '../core/partie';
+import { couleurCss, iconeBonus } from './icones';
 
 /**
- * Interface en course : étoiles de recherche, score et chrono, pièces, état de la voiture, jauge d'arrestation,
- * messages et flèches au bord de l'écran vers la police hors champ.
+ * Interface en course : étoiles de recherche, score, combo et chrono, bonus actifs, pièces, état de la voiture, jauge d'arrestation,
+ * messages et flèches au bord de l'écran vers la police (rouges)
+ * et le fourgon de la banque (dorée) hors champ.
  */
 
 const ETOILE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.2 6.8.8-5 4.7 1.3 6.7L12 17.6l-6 3.3 1.3-6.7-5-4.7 6.8-.8z"/></svg>';
@@ -27,6 +30,12 @@ export class Hud {
   private fleches: HTMLElement;
   private flechesEl: HTMLElement[] = [];
   private tactile: HTMLElement;
+  private combo: HTMLElement;
+  private comboTexte: HTMLElement;
+  private comboNiveau: HTMLElement;
+  private effets: HTMLElement;
+  private puces = new Map<BonusId, HTMLElement>();
+  private gains: HTMLElement;
   private file: { texte: string; classe: string; duree: number }[] = [];
   private messageFin = 0;
   private v = new THREE.Vector3();
@@ -39,8 +48,11 @@ export class Hud {
       <div class="hud-centre">
         <div class="hud-score">0</div>
         <div class="hud-sous"><span class="hud-temps">0:00</span> · record ${record.toLocaleString('fr-FR')}</div>
+        <div class="hud-combo"><b></b><div><i></i></div></div>
+        <div class="hud-gains"></div>
       </div>
       <div class="hud-pieces"><span class="piece"></span><b>0</b></div>
+      <div class="hud-effets"></div>
       <div class="hud-vie"><span class="hud-vie-nom">Carrosserie</span><div class="hud-vie-barre"><i></i></div></div>
       <div class="hud-arrest"><span>Arrestation</span><div><i></i></div></div>
       <div class="hud-message"></div>
@@ -59,12 +71,40 @@ export class Hud {
     this.message = r.querySelector('.hud-message')!;
     this.fleches = r.querySelector('.hud-fleches')!;
     this.tactile = r.querySelector('.hud-tactile')!;
+    this.combo = r.querySelector('.hud-combo')!;
+    this.comboTexte = r.querySelector('.hud-combo b')!;
+    this.comboNiveau = r.querySelector('.hud-combo i')!;
+    this.effets = r.querySelector('.hud-effets')!;
+    this.gains = r.querySelector('.hud-gains')!;
   }
 
   annoncer(texte: string, classe = '', duree = 1.6): void {
     // un seul message d'étoile à la fois, les autres attendent leur tour
     if (this.file.length > 3) this.file.shift();
     this.file.push({ texte, classe, duree });
+  }
+
+  /** Petite ligne sous le score (frôlement, dérapage), qui s'efface toute seule. */
+  gagner(texte: string): void {
+    const s = document.createElement('span');
+    s.textContent = texte;
+    this.gains.prepend(s);
+    while (this.gains.childElementCount > 3) this.gains.lastElementChild!.remove();
+    setTimeout(() => s.remove(), 1400);
+  }
+
+  private majEffets(p: Partie): void {
+    for (const [b, el] of this.puces) if (!p.effets[b]) { el.remove(); this.puces.delete(b); }
+    for (const [b, e] of Object.entries(p.effets) as [BonusId, { reste: number; duree: number }][]) {
+      let el = this.puces.get(b);
+      if (!el) {
+        el = document.createElement('div');
+        el.innerHTML = `<span class="picto" style="background:${couleurCss(BONUS[b].couleur)}">${iconeBonus(b)}</span><div><b>${BONUS[b].nom}</b><div class="jauge"><i style="background:${couleurCss(BONUS[b].couleur)}"></i></div></div>`;
+        this.effets.appendChild(el);
+        this.puces.set(b, el);
+      }
+      el.querySelector<HTMLElement>('.jauge i')!.style.transform = `scaleX(${Math.max(0, e.reste / e.duree).toFixed(3)})`;
+    }
   }
 
   maj(p: Partie, camera: THREE.Camera, dt: number, tactile: boolean): void {
@@ -80,6 +120,11 @@ export class Hud {
     this.arrestNiveau.style.transform = `scaleX(${p.arrestation.toFixed(3)})`;
     this.tactile.classList.toggle('visible', tactile && p.etat === 'course');
 
+    this.majEffets(p);
+    this.combo.classList.toggle('visible', p.combo > 1 && p.etat === 'course');
+    this.comboTexte.textContent = p.multi > 1 ? `Combo ${p.combo} · points ×${p.multi}` : `Combo ${p.combo}`;
+    this.comboNiveau.style.transform = `scaleX(${Math.max(0, p.comboReste / DUREE_COMBO).toFixed(3)})`;
+
     // messages
     this.messageFin -= dt;
     if (this.messageFin <= 0) {
@@ -93,7 +138,7 @@ export class Hud {
 
     // flèches vers la police hors champ
     const w = window.innerWidth, h = window.innerHeight;
-    const flics = p.etat === 'course' ? p.vehicules.filter((v) => v.role === 'police' && !v.detruit) : [];
+    const flics = p.etat === 'course' ? p.vehicules.filter((v) => (v.role === 'police' || v.def.id === 'banque') && !v.detruit) : [];
     let n = 0;
     for (const f of flics) {
       this.v.set(f.x, 0.5, f.z).project(camera);
@@ -112,6 +157,7 @@ export class Hud {
       }
       const d = Math.hypot(f.x - j.x, f.z - j.z);
       el.style.display = '';
+      el.className = f.role === 'police' ? '' : 'or';
       el.style.opacity = String(Math.max(0.35, 1 - d / 150));
       el.style.transform = `translate(${cx + dx * k}px, ${cy + dy * k}px) rotate(${Math.atan2(dy, dx)}rad)`;
       n++;

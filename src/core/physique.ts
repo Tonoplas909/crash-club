@@ -20,7 +20,7 @@ export function creerVehicule(uid: number, role: Role, def: VehiculeDef, x: numb
     inertie: (def.masse * (def.longueur ** 2 + def.largeur ** 2)) / 12,
     vie: def.vie, detruit: false, depuisDetruit: 0, glisse: 0, surHerbe: false, braq: 0,
     entree: { gaz: 0, frein: 0, direction: 0 },
-    bloque: 0, marcheArriere: 0, sens: 0, carrefour: [0, 0], virage: -1, panique: false, dernierChoc: -1,
+    bloque: 0, marcheArriere: 0, sens: 0, carrefour: [0, 0], virage: -1, panique: false, coupe: 0, frole: 0, dernierChoc: -1,
   };
 }
 

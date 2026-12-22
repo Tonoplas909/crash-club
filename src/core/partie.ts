@@ -1,12 +1,16 @@
+import type { Equipement } from './ameliorations';
+import { BONUS, type BonusId } from './bonus';
 import { clamp, rng, wrapAngle } from './math';
+import type { Stats } from './missions';
 import { PROPS, type Monde, type Objet, type Prop } from './monde';
 import { engagerCivil, piloterCivil, piloterPolice } from './ia';
 import { PAS, avancer, cercles, collisionVehicules, collisionsMonde, creerVehicule, souffle, vitesse } from './physique';
-import { CIVILE, COULEURS_CIVILES, POINTS_POLICE, POLICE } from './vehicules';
-import type { Entree, PoliceId, Vehicule, VoitureDef } from './types';
+import { BANQUE, CIVILE, PIECES_BANQUE, COULEURS_CIVILES, POINTS_POLICE, POLICE } from './vehicules';
+import type { Entree, PoliceId, Vehicule, VehiculeDef, VoitureDef } from './types';
 
 /**
  * Une partie : le joueur, la police qui monte en puissance, la circulation, le mobilier renversé et les pièces.
+ * Les bonus agissent dès qu'on les ramasse. Détruire, frôler et déraper font monter un combo, qui multiplie les points.
  * Tout est déterministe : même ville, même voiture et mêmes commandes donnent la même partie.
  *
  * Le niveau de recherche (1 à 6 étoiles) monte avec le temps et les voitures de police détruites.
@@ -19,7 +23,11 @@ export type Evenement =
   | { type: 'explosion'; x: number; z: number; taille: number }
   | { type: 'prop'; prop: Prop; vx: number; vz: number; joueur: boolean }
   | { type: 'objet'; objet: Objet }
-  | { type: 'etoile'; etoiles: number }
+  | { type: 'etoile'; etoiles: number; baisse: boolean }
+  | { type: 'bonus'; bonus: BonusId }
+  | { type: 'finBonus'; bonus: BonusId }
+  | { type: 'points'; nom: string; points: number }
+  | { type: 'banque'; x: number; z: number; pieces: number }
   | { type: 'detruit'; nom: string; points: number }
   | { type: 'fin'; raison: 'epave' | 'arrete' };
 
@@ -30,6 +38,20 @@ export interface Helico {
   vz: number;
   cap: number;
 }
+
+export interface Mine {
+  id: number;
+  x: number;
+  z: number;
+  age: number;
+}
+
+/** Combo : un cran de multiplicateur toutes les 2 actions, perdu après DUREE_COMBO secondes sans rien. */
+export const DUREE_COMBO = 5;
+const MULTI_MAX = 5;
+const PORTEE_AIMANT = 17;
+const PORTEE_IMPULSION = 45;
+const DUREE_COUPURE = 5;
 
 /** Chaleur nécessaire pour chaque étoile au-delà de la première. */
 export const SEUILS_ETOILES = [22, 50, 90, 135, 190];
@@ -45,6 +67,16 @@ export class Partie {
   detruits = 0;
   props = 0;
   arrestation = 0;
+  bonusPris = 0;
+  frolements = 0;
+  derapage = 0;
+  banques = 0;
+  combo = 0;
+  comboReste = 0;
+  comboMax = 0;
+  /** bonus actifs : secondes restantes et durée totale */
+  effets: Partial<Record<BonusId, { reste: number; duree: number }>> = {};
+  mines: Mine[] = [];
   etat: 'course' | 'fin' = 'course';
   raison: 'epave' | 'arrete' | null = null;
   /** secondes depuis la fin (la scène continue de vivre derrière l'écran de fin) */
@@ -59,8 +91,12 @@ export class Partie {
   private hasard: () => number;
   private prochainFlic = 2;
   private prochainCivil = 0;
+  private prochaineBanque = 15;
+  private prochaineMine = 0;
+  private derive = 0;
+  private deriveFin = 0;
 
-  constructor(readonly monde: Monde, readonly voiture: VoitureDef, graine: number) {
+  constructor(readonly monde: Monde, readonly voiture: VoitureDef, graine: number, private equip: Equipement = { belier: 1, gadgets: 1 }) {
     this.hasard = rng(graine ^ 0x5bd1e995);
     this.joueur = creerVehicule(this.uid++, 'joueur', voiture, 6, 24, 0);
     this.vehicules.push(this.joueur);
@@ -69,7 +105,28 @@ export class Partie {
   }
 
   get score(): number {
-    return Math.floor(this.temps * 10) + this.bonus;
+    return Math.floor(this.temps * 10 + this.bonus);
+  }
+
+  /** Multiplicateur de points du combo. */
+  get multi(): number {
+    return Math.min(MULTI_MAX, 1 + Math.floor(this.combo / 2));
+  }
+
+  /** Taille du joueur par rapport à la normale (bonus géant). */
+  get echelle(): number {
+    return this.joueur.def.longueur / this.voiture.longueur;
+  }
+
+  get stats(): Stats {
+    return {
+      props: this.props, temps: this.temps, pieces: this.pieces, bonusPris: this.bonusPris, detruits: this.detruits,
+      frolements: this.frolements, derapage: this.derapage, comboMax: this.comboMax, score: this.score, banques: this.banques,
+    };
+  }
+
+  actif(b: BonusId): boolean {
+    return (this.effets[b]?.reste ?? 0) > 0;
   }
 
   /** Événements depuis le dernier appel (pour le son, les effets et l'interface). */
@@ -85,11 +142,15 @@ export class Partie {
     if (this.etat === 'course') {
       this.temps += dt;
       this.chaleur += dt;
+      if (this.actif('double')) this.bonus += 10 * dt;
       const e = 1 + SEUILS_ETOILES.filter((s) => this.chaleur >= s).length;
       if (e !== this.etoiles) {
+        this.evenements.push({ type: 'etoile', etoiles: e, baisse: e < this.etoiles });
         this.etoiles = e;
-        this.evenements.push({ type: 'etoile', etoiles: e });
       }
+      this.gererEffets(dt);
+      this.comboReste -= dt;
+      if (this.comboReste <= 0) this.combo = 0;
     } else {
       this.finDepuis += dt;
     }
@@ -103,8 +164,19 @@ export class Partie {
     for (const v of this.vehicules) {
       let e: Entree;
       let vmax = v.def.vitesseMax;
-      if (v === j) e = this.etat === 'course' ? entree : { gaz: 0, frein: 1, direction: 0 };
-      else if (v.role === 'police') {
+      if (v === j) {
+        e = this.etat === 'course' ? entree : { gaz: 0, frein: 1, direction: 0 };
+        if (this.etat === 'course' && this.actif('nitro') && e.frein === 0) {
+          vmax *= 1.4;
+          if (vitesse(j) < vmax * 0.95) {
+            j.vx += Math.sin(j.cap) * 14 * dt;
+            j.vz += Math.cos(j.cap) * 14 * dt;
+          }
+        }
+      } else if (v.coupe > 0) {
+        v.coupe -= dt;
+        e = { gaz: 0, frein: 0.3, direction: 0 };
+      } else if (v.role === 'police') {
         e = this.etat === 'course' ? piloterPolice(v, j, this.monde, dt, this.hasard()) : { gaz: 0, frein: 0.5, direction: 0 };
         const d = Math.hypot(v.x - j.x, v.z - j.z);
         vmax *= boostBase * (1 + clamp((d - 45) / 120, 0, 0.3) + (this.helico ? 0.06 : 0) + (this.etoiles - 1) * 0.015);
@@ -128,18 +200,25 @@ export class Partie {
         const c = collisionVehicules(va, vb);
         if (!c) continue;
         const somme = va.masse + vb.masse;
-        this.degats(va, c.force, (2 * vb.masse) / somme);
-        this.degats(vb, c.force, (2 * va.masse) / somme);
+        this.degats(va, c.force, ((2 * vb.masse) / somme) * (vb === j ? this.percussion : 1));
+        this.degats(vb, c.force, ((2 * va.masse) / somme) * (va === j ? this.percussion : 1));
+        if (va === j) vb.frole = 2;
+        else if (vb === j) va.frole = 2;
         if (c.force > 2) {
-          if (va.role === 'civil') va.panique = true;
-          if (vb.role === 'civil') vb.panique = true;
+          if (va.def.id === 'civile') va.panique = true;
+          if (vb.def.id === 'civile') vb.panique = true;
         }
         if (c.force > 2.5) this.evenements.push({ type: 'choc', x: c.x, z: c.z, force: c.force, joueur: va === j || vb === j });
       }
     }
 
+    this.sauterMines(dt);
     this.renverser();
     this.ramasser();
+    if (this.etat === 'course') {
+      this.froler();
+      this.deraper(dt);
+    }
     this.exploser();
     this.arreter(dt);
     // épaves et véhicules trop loin : retirés
@@ -154,7 +233,140 @@ export class Partie {
   private degats(v: Vehicule, force: number, facteur: number): void {
     if (v.detruit) return;
     const role = v.role === 'joueur' ? 0.6 : v.role === 'police' ? 1.25 : 1;
-    v.vie -= Math.max(0, force - 4.5) * 2.6 * facteur * role;
+    this.blesser(v, Math.max(0, force - 4.5) * 2.6 * facteur * role);
+  }
+
+  /** Retire de la vie, sauf bouclier ; le géant encaisse mieux. */
+  private blesser(v: Vehicule, montant: number): void {
+    if (v === this.joueur) {
+      if (this.actif('bouclier')) return;
+      if (this.actif('geant')) montant *= 0.3;
+    }
+    v.vie -= montant;
+  }
+
+  /** Multiplicateur des dégâts infligés par le joueur. */
+  private get percussion(): number {
+    return this.equip.belier * (this.actif('geant') ? 3 : this.actif('nitro') ? 1.5 : 1);
+  }
+
+  /** Points avec le combo et les points doublés. Renvoie ce qui a été ajouté. */
+  private marquer(points: number): number {
+    const p = points * this.multi * (this.actif('double') ? 2 : 1);
+    this.bonus += p;
+    return p;
+  }
+
+  private monterCombo(): void {
+    this.combo++;
+    this.comboMax = Math.max(this.comboMax, this.combo);
+    this.comboReste = DUREE_COMBO;
+  }
+
+  // ---------------------------------------------------------------- bonus
+
+  private declencher(b: BonusId): void {
+    const j = this.joueur;
+    this.bonusPris++;
+    const duree = BONUS[b].duree * this.equip.gadgets;
+    if (duree > 0) this.effets[b] = { reste: duree, duree };
+    if (b === 'geant') this.grandir(true);
+    else if (b === 'mines') this.prochaineMine = 0;
+    else if (b === 'impulsion') {
+      for (const v of this.vehicules) {
+        if (v.role === 'police' && !v.detruit && Math.hypot(v.x - j.x, v.z - j.z) < PORTEE_IMPULSION) v.coupe = DUREE_COUPURE * this.equip.gadgets;
+      }
+      this.arrestation = 0;
+    } else if (b === 'papiers') {
+      // retour au début de l'étoile précédente
+      this.chaleur = this.etoiles >= 3 ? SEUILS_ETOILES[this.etoiles - 3] : 0;
+    }
+    this.evenements.push({ type: 'bonus', bonus: b });
+  }
+
+  private grandir(oui: boolean): void {
+    const j = this.joueur, d = this.voiture;
+    const k = oui ? Math.min(1.6, Math.max(1.15, 11 / d.longueur)) : 1;
+    j.def = oui ? { ...d, longueur: d.longueur * k, largeur: d.largeur * k, hauteur: d.hauteur * k } : d;
+    j.masse = d.masse * (oui ? 5 : 1);
+    j.inertie = (j.masse * (j.def.longueur ** 2 + j.def.largeur ** 2)) / 12;
+  }
+
+  private gererEffets(dt: number): void {
+    for (const [b, e] of Object.entries(this.effets) as [BonusId, { reste: number; duree: number }][]) {
+      e.reste -= dt;
+      if (b === 'mines') {
+        this.prochaineMine -= dt;
+        if (this.prochaineMine <= 0) {
+          this.prochaineMine = 0.55;
+          const j = this.joueur, o = j.def.longueur / 2 + 1;
+          this.mines.push({ id: this.uid++, x: j.x - Math.sin(j.cap) * o, z: j.z - Math.cos(j.cap) * o, age: 0 });
+        }
+      }
+      if (e.reste > 0) continue;
+      delete this.effets[b];
+      if (b === 'geant') this.grandir(false);
+      this.evenements.push({ type: 'finBonus', bonus: b });
+    }
+  }
+
+  /** Les mines sautent au passage de la police et des civils, jamais du joueur. */
+  private sauterMines(dt: number): void {
+    this.mines = this.mines.filter((m) => {
+      m.age += dt;
+      const touche = this.vehicules.some((v) => v !== this.joueur && !v.detruit && cercles(v).some((c) => (c.x - m.x) ** 2 + (c.z - m.z) ** 2 < (c.r + 0.8) ** 2));
+      if (!touche) return m.age < 25;
+      this.evenements.push({ type: 'explosion', x: m.x, z: m.z, taille: 0.7 });
+      for (const v of this.vehicules) {
+        if (v === this.joueur) continue;
+        const f = souffle(v, m.x, m.z, 8, 7);
+        if (f > 0 && !v.detruit) this.blesser(v, 170 * f);
+      }
+      return false;
+    });
+  }
+
+  // ---------------------------------------------------------------- figures
+
+  /** Passer tout près d'un véhicule en roulant vite, sans le toucher. */
+  private froler(): void {
+    const j = this.joueur;
+    const vj = vitesse(j);
+    const cj = cercles(j);
+    for (const v of this.vehicules) {
+      if (v === j || v.detruit) continue;
+      const d = Math.hypot(v.x - j.x, v.z - j.z);
+      if (d > (v.def.longueur + j.def.longueur) / 2 + 4) {
+        if (v.frole === 1) {
+          this.frolements++;
+          this.monterCombo();
+          this.evenements.push({ type: 'points', nom: 'Frôlement', points: this.marquer(25) });
+        }
+        v.frole = 0;
+        continue;
+      }
+      if (v.frole !== 0 || vj < 14 || Math.hypot(v.vx - j.vx, v.vz - j.vz) < 10) continue;
+      if (cercles(v).some((a) => cj.some((b) => Math.hypot(a.x - b.x, a.z - b.z) - a.r - b.r < 1.3))) v.frole = 1;
+    }
+  }
+
+  /** Dérapage : les points s'accumulent tant que ça glisse et tombent une fois la voiture redressée. */
+  private deraper(dt: number): void {
+    const j = this.joueur;
+    if (j.glisse > 0.3 && vitesse(j) > 10) {
+      this.derive += j.glisse * vitesse(j) * dt;
+      this.deriveFin = 0.35;
+      return;
+    }
+    this.deriveFin -= dt;
+    if (this.deriveFin > 0 || this.derive === 0) return;
+    if (this.derive > 6) {
+      this.monterCombo();
+      const points = this.marquer(Math.round(this.derive * 2));
+      this.derapage += points;
+      this.evenements.push({ type: 'points', nom: 'Dérapage', points });
+    }
+    this.derive = 0;
   }
 
   /** Mobilier percuté : il tombe (et ralentit un peu le véhicule). */
@@ -175,7 +387,7 @@ export class Partie {
           v.vz *= f;
           if (v === this.joueur && this.etat === 'course') {
             this.props++;
-            this.bonus += 5;
+            this.marquer(5);
           }
         }
       }
@@ -188,11 +400,15 @@ export class Partie {
     for (const b of this.monde.autour(j.x, j.z)) {
       for (const o of b.objets) {
         if (this.objetsPris.has(o.id)) continue;
-        if ((o.x - j.x) ** 2 + (o.z - j.z) ** 2 > (j.def.largeur / 2 + 1.6) ** 2 + (j.def.longueur / 2) ** 2 * 0.5) continue;
+        const portee2 = (j.def.largeur / 2 + (o.type === 'bonus' ? 2.3 : 1.6)) ** 2 + (j.def.longueur / 2) ** 2 * 0.5;
+        const d2 = (o.x - j.x) ** 2 + (o.z - j.z) ** 2;
+        if (d2 > portee2 && !(o.type === 'piece' && this.actif('aimant') && d2 < PORTEE_AIMANT ** 2)) continue;
         this.objetsPris.add(o.id);
         if (o.type === 'piece') {
           this.pieces++;
-          this.bonus += 10;
+          this.marquer(10);
+        } else if (o.type === 'bonus') {
+          this.declencher(o.bonus!);
         } else {
           j.vie = Math.min(j.def.vie, j.vie + j.def.vie * 0.4);
         }
@@ -211,15 +427,22 @@ export class Partie {
       for (const o of this.vehicules) {
         if (o === v) continue;
         const f = souffle(o, v.x, v.z, 9 * taille, 9 * taille);
-        if (f > 0 && !o.detruit) o.vie -= 22 * f * (o.role === 'joueur' ? 0.6 : 1);
+        if (f > 0 && !o.detruit) this.blesser(o, 22 * f * (o.role === 'joueur' ? 0.6 : 1));
       }
       if (v.role === 'police' && this.etat === 'course') {
-        const pts = POINTS_POLICE[v.def.id as PoliceId] ?? 100;
+        this.monterCombo();
+        const pts = this.marquer(POINTS_POLICE[v.def.id as PoliceId] ?? 100);
         this.detruits++;
-        this.bonus += pts;
         this.pieces += 2;
         this.chaleur += 5;
         this.evenements.push({ type: 'detruit', nom: v.def.nom, points: pts });
+      }
+      if (v.def.id === 'banque' && this.etat === 'course' && Math.hypot(v.x - this.joueur.x, v.z - this.joueur.z) < 60) {
+        this.monterCombo();
+        this.banques++;
+        this.pieces += PIECES_BANQUE;
+        this.marquer(300);
+        this.evenements.push({ type: 'banque', x: v.x, z: v.z, pieces: PIECES_BANQUE });
       }
       if (v === this.joueur && this.etat === 'course') this.finir('epave');
     }
@@ -231,10 +454,10 @@ export class Partie {
     const j = this.joueur;
     let proches = 0;
     for (const v of this.vehicules) {
-      if (v.role !== 'police' || v.detruit) continue;
+      if (v.role !== 'police' || v.detruit || v.coupe > 0) continue;
       if ((v.x - j.x) ** 2 + (v.z - j.z) ** 2 < 8 ** 2) proches++;
     }
-    if (proches > 0 && vitesse(j) < 3.5) this.arrestation += (dt / 2.6) * Math.min(2, proches);
+    if (proches > 0 && vitesse(j) < 3.5 && !this.actif('bouclier')) this.arrestation += (dt / 2.6) * Math.min(2, proches);
     else this.arrestation = Math.max(0, this.arrestation - dt * 0.9);
     if (this.arrestation >= 1) {
       this.arrestation = 1;
@@ -279,6 +502,11 @@ export class Partie {
   }
 
   private gererCivils(dt: number): void {
+    this.prochaineBanque -= dt;
+    if (this.prochaineBanque <= 0 && this.etat === 'course') {
+      const present = this.vehicules.some((v) => v.def.id === 'banque' && !v.detruit);
+      this.prochaineBanque = present || this.apparitionCivil(60, 100, BANQUE) ? 25 + this.hasard() * 20 : 1;
+    }
     this.prochainCivil -= dt;
     if (this.prochainCivil > 0) return;
     this.prochainCivil = 0.6;
@@ -286,23 +514,24 @@ export class Partie {
     if (n < MAX_CIVILS) this.apparitionCivil(60, 110);
   }
 
-  private apparitionCivil(dmin: number, dmax: number): void {
+  private apparitionCivil(dmin: number, dmax: number, def: VehiculeDef = CIVILE): boolean {
     const p = this.pointLibre(dmin, dmax);
-    if (!p) return;
+    if (!p) return false;
     const vertical = Math.abs(Math.sin(p.cap)) < 0.5;
     const sens = vertical ? (this.hasard() < 0.5 ? 1 : 3) : this.hasard() < 0.5 ? 0 : 2;
     // voie de droite
     const dirs: [number, number][] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
     const [dx, dz] = dirs[sens];
     const x = p.x - dz * 3, z = p.z + dx * 3;
-    if (!this.monde.libre(x, z, 2.5)) return;
-    const couleur = COULEURS_CIVILES[Math.floor(this.hasard() * COULEURS_CIVILES.length)];
-    const v = creerVehicule(this.uid++, 'civil', CIVILE, x, z, 0, couleur);
+    if (!this.monde.libre(x, z, 2.5)) return false;
+    const couleur = def !== CIVILE ? def.couleur : COULEURS_CIVILES[Math.floor(this.hasard() * COULEURS_CIVILES.length)];
+    const v = creerVehicule(this.uid++, 'civil', def, x, z, 0, couleur);
     engagerCivil(v, sens);
     const [fx, fz] = [Math.sin(v.cap), Math.cos(v.cap)];
     v.vx = fx * 9;
     v.vz = fz * 9;
     this.vehicules.push(v);
+    return true;
   }
 
   /** Point de route libre à une certaine distance du joueur, loin des autres véhicules. */
@@ -328,7 +557,10 @@ export class Partie {
     }
     const h = this.helico;
     if (!h) return;
-    const tx = j.x + j.vx * 0.6, tz = j.z + j.vz * 0.6;
+    // recherche retombée sous cinq étoiles : il s'éloigne et disparaît
+    const part = this.etoiles < 5;
+    if (part && Math.hypot(h.x - j.x, h.z - j.z) > 110) { this.helico = null; return; }
+    const tx = part ? h.x - 60 : j.x + j.vx * 0.6, tz = part ? h.z - 60 : j.z + j.vz * 0.6;
     const dx = tx - h.x, dz = tz - h.z;
     const d = Math.hypot(dx, dz);
     const vmax = 46;

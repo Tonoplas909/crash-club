@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { Maillage } from './maillage';
+import { carrosserie } from './carrosseries';
 import type { PropType } from '../core/monde';
+import type { SkinId } from '../core/skins';
 import type { ModeleId, Vehicule, VehiculeDef } from '../core/types';
 
 /**
@@ -139,7 +141,8 @@ function gyros(groupe: THREE.Group, y: number, z: number, largeur: number, mats:
   mats.push(rouge, bleu);
 }
 
-export function creerModele(def: VehiculeDef, couleur: number = def.couleur): Modele3D {
+/** `skin` : carrosserie de la roulette, à la place de celle de la voiture (même gabarit). */
+export function creerModele(def: VehiculeDef, couleur: number = def.couleur, skin?: SkinId): Modele3D {
   const groupe = new THREE.Group();
   const caisse = new THREE.Group();
   groupe.add(caisse);
@@ -150,7 +153,14 @@ export function creerModele(def: VehiculeDef, couleur: number = def.couleur): Mo
   let rAv = 0.34, rAr = 0.34, lRoue = 0.26, empattement = L * 0.62, roues = true;
   let tourelle: THREE.Group | null = null;
 
-  switch (id) {
+  const chassis = skin ? carrosserie(skin, m, def) : null;
+  if (chassis) {
+    rAv = chassis.rAv ?? rAv;
+    rAr = chassis.rAr ?? rAr;
+    lRoue = chassis.lRoue ?? lRoue;
+    empattement = chassis.empattement ?? empattement;
+    roues = chassis.roues ?? true;
+  } else switch (id) {
     case 'citadine':
       berline(m, def, couleur, { capot: 0.7, coffre: 0.45 });
       m.bloc(W * 0.6, 0.03, 0.7, 0, 0.28 + H * 0.42, L / 2 - 0.35, BLANC);
@@ -290,6 +300,21 @@ export function creerModele(def: VehiculeDef, couleur: number = def.couleur): Mo
       rAv = rAr = 0.46; lRoue = 0.34; empattement = L * 0.6;
       break;
     }
+    case 'banque': {
+      m.bloc(W, H - 0.4, L * 0.7, 0, 0.4, -L * 0.15, couleur);
+      m.bloc(W, 0.95, L * 0.3, 0, 0.4, L * 0.35, couleur);
+      m.bloc(W * 0.9, 0.6, 0.8, 0, 1.35, L * 0.24, VITRE);
+      m.bloc(W + 0.03, 0.25, L * 0.7, 0, 1.15, -L * 0.15, 0xffc62e);
+      m.cylindre(0.75, 0.75, 0.12, 0, H, -0.8, 0xffc62e, 16); // grande pièce sur le toit
+      m.cylindre(0.5, 0.5, 0.05, 0, H + 0.12, -0.8, 0xffe27a, 16);
+      m.bloc(W, 0.3, 0.16, 0, 0.35, L / 2 + 0.02, GRIS);
+      for (const s of [-1, 1]) {
+        m.bloc(W * 0.2, 0.14, 0.06, s * W * 0.33, 0.85, L / 2 + 0.02, PHARE);
+        m.bloc(0.12, 0.3, 0.06, s * (W / 2 - 0.15), 0.9, -L / 2 - 0.02, FEU);
+      }
+      rAv = rAr = 0.42; lRoue = 0.32; empattement = L * 0.6;
+      break;
+    }
     case 'char': {
       roues = false;
       m.bloc(W * 0.7, 1.0, L * 0.92, 0, 0.35, 0, couleur);
@@ -314,14 +339,22 @@ export function creerModele(def: VehiculeDef, couleur: number = def.couleur): Mo
     }
   }
 
-  const matCaisse = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15, flatShading: true });
+  const matCaisse = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15, flatShading: true, ...chassis?.matiere });
   const corps = new THREE.Mesh(m.construire(), matCaisse);
   corps.castShadow = true;
   corps.receiveShadow = true;
   caisse.add(corps);
+  const lampes: THREE.MeshBasicMaterial[] = [];
+  for (const l of chassis?.lumineux ?? []) {
+    const mat = new THREE.MeshBasicMaterial({ color: l.couleur, toneMapped: false });
+    lampes.push(mat);
+    const o = new THREE.Mesh(l.geo, mat);
+    o.position.set(l.x, l.y, l.z);
+    caisse.add(o);
+  }
 
   const lesRoues: Roue[] = [];
-  const matRoue = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.9, flatShading: true });
+  const matRoue = new THREE.MeshStandardMaterial({ color: chassis?.couleurRoue ?? 0x15161a, roughness: 0.9, flatShading: true });
   if (roues) {
     for (const av of [true, false]) {
       for (const s of [-1, 1]) {
@@ -332,7 +365,7 @@ export function creerModele(def: VehiculeDef, couleur: number = def.couleur): Mo
         g.rotateZ(Math.PI / 2);
         const roue = new THREE.Mesh(g, matRoue);
         roue.castShadow = true;
-        const moyeu = new THREE.Mesh(new THREE.BoxGeometry(lRoue + 0.02, r * 0.7, r * 0.7), new THREE.MeshStandardMaterial({ color: 0xa9aeb6 }));
+        const moyeu = new THREE.Mesh(new THREE.BoxGeometry(lRoue + 0.02, r * 0.7, r * 0.7), new THREE.MeshStandardMaterial({ color: chassis?.couleurMoyeu ?? 0xa9aeb6 }));
         roue.add(moyeu);
         pivot.add(roue);
         groupe.add(pivot);
@@ -356,8 +389,13 @@ export function creerModele(def: VehiculeDef, couleur: number = def.couleur): Mo
         if (r.avant) r.pivot.rotation.y = v.braq * 0.5;
         r.roue.rotation.x += (vl / r.r) * dt;
       }
-      // gyrophares : alternance rouge / bleu
-      if (mats.length) {
+      if (skin === 'ovni' && !brule) {
+        caisse.position.y = 0.25 + Math.sin(t * 3) * 0.08;
+        caisse.children.forEach((o, i) => { if (i > 0) o.visible = Math.floor(t * 5 + i) % 3 !== 0; });
+      }
+      // gyrophares : alternance rouge / bleu, éteints par une impulsion
+      if (mats.length && v.coupe > 0) mats[0].emissiveIntensity = mats[1].emissiveIntensity = 0;
+      else if (mats.length) {
         const phase = Math.floor(t * 7 + v.uid) % 2;
         mats[0].emissiveIntensity = brule ? 0 : phase ? 3 : 0.2;
         mats[1].emissiveIntensity = brule ? 0 : phase ? 0.2 : 3;
@@ -368,6 +406,8 @@ export function creerModele(def: VehiculeDef, couleur: number = def.couleur): Mo
       if (brule) return;
       brule = true;
       matCaisse.color.setHex(0x2b2724);
+      matCaisse.emissive.setHex(0);
+      for (const l of lampes) l.color.setHex(0x1a1a1a);
       caisse.rotation.z = 0.06;
       groupe.traverse((o) => {
         if (o instanceof THREE.Mesh && o.material !== matCaisse && o.material instanceof THREE.MeshStandardMaterial) o.material.color.multiplyScalar(0.35);

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { BLOC, PROPS, ROUTE, TROTTOIR, type Bloc, type Monde, type PropType, type Quartier } from '../core/monde';
 import { Maillage, textureFenetres } from './maillage';
+import { ORDRE_BONUS, type BonusId } from '../core/bonus';
+import { textureBonus } from './icones';
 import { geometrieCle, geometriePiece, geometrieProp } from './modeles';
 
 /**
@@ -85,7 +87,7 @@ interface BlocRendu {
   bloc: Bloc;
   objets: THREE.Mesh[];
   props: { type: PropType; i: number; id: string }[];
-  pieces: { i: number; id: string; x: number; z: number; cle: boolean }[];
+  pieces: { i: number; id: string; x: number; z: number; res: Reserve }[];
 }
 
 const CAPACITES: Record<PropType, number> = {
@@ -104,6 +106,7 @@ export class Ville3D {
   private propsVus = new Map<string, { type: PropType; i: number }>();
   private piecesRes: Reserve;
   private clesRes: Reserve;
+  private bonusRes = {} as Record<BonusId, Reserve>;
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private haut = new THREE.Vector3(0, 1, 0);
@@ -119,6 +122,12 @@ export class Ville3D {
     this.piecesRes = new Reserve(geometriePiece(), matOr, 900);
     this.clesRes = new Reserve(geometrieCle(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, emissive: 0x401010 }), 120);
     this.groupe.add(this.piecesRes.mesh, this.clesRes.mesh);
+    const boite = new THREE.BoxGeometry(1.7, 1.7, 1.7);
+    for (const b of ORDRE_BONUS) {
+      const map = textureBonus(b);
+      this.bonusRes[b] = new Reserve(boite, new THREE.MeshStandardMaterial({ map, roughness: 0.5, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.45 }), 80);
+      this.groupe.add(this.bonusRes[b].mesh);
+    }
     // sol de secours sous toute la ville (au-delà des blocs chargés)
     const fond = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshStandardMaterial({ color: 0x8e939b, roughness: 1 }));
     fond.rotation.x = -Math.PI / 2;
@@ -154,13 +163,13 @@ export class Ville3D {
     for (const r of this.blocs.values()) {
       for (const p of r.pieces) {
         if (p.i < 0) continue;
-        const res = p.cle ? this.clesRes : this.piecesRes;
         this.m.compose(new THREE.Vector3(p.x, 1.1 + Math.sin(t * 4 + p.x) * 0.15, p.z), this.q, new THREE.Vector3(1, 1, 1));
-        res.placer(p.i, this.m);
+        p.res.placer(p.i, this.m);
       }
     }
     this.piecesRes.mesh.instanceMatrix.needsUpdate = true;
     this.clesRes.mesh.instanceMatrix.needsUpdate = true;
+    for (const b of ORDRE_BONUS) this.bonusRes[b].mesh.instanceMatrix.needsUpdate = true;
   }
 
   /** Mobilier renversé : l'instance disparaît (un débris prend le relais). */
@@ -173,7 +182,7 @@ export class Ville3D {
     for (const r of this.blocs.values()) {
       const x = r.pieces.find((q) => q.id === id);
       if (x) {
-        (x.cle ? this.clesRes : this.piecesRes).rendre(x.i);
+        x.res.rendre(x.i);
         x.i = -1;
       }
     }
@@ -189,7 +198,7 @@ export class Ville3D {
       this.propsVus.delete(p.id);
     }
     for (const p of r.pieces) {
-      (p.cle ? this.clesRes : this.piecesRes).rendre(p.i);
+      p.res.rendre(p.i);
     }
   }
 
@@ -321,10 +330,9 @@ export class Ville3D {
     }
     for (const o of b.objets) {
       if (this.objetsPris.has(o.id)) continue;
-      const cle = o.type === 'cle';
+      const res = o.type === 'bonus' ? this.bonusRes[o.bonus!] : o.type === 'cle' ? this.clesRes : this.piecesRes;
       this.m.makeTranslation(o.x, 1.1, o.z);
-      const i = (cle ? this.clesRes : this.piecesRes).prendre(this.m);
-      r.pieces.push({ i, id: o.id, x: o.x, z: o.z, cle });
+      r.pieces.push({ i: res.prendre(this.m), id: o.id, x: o.x, z: o.z, res });
     }
     return r;
   }

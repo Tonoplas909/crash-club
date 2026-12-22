@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TRAINEES, type TraineeId } from '../core/skins';
 
 /**
  * Effets : particules (fumée, feu, étincelles, eau, éclats), débris du mobilier, traces de pneus et éclairs
@@ -99,6 +100,7 @@ export class Effets {
   private feu: Nuage;
   private debris: Debris[] = [];
   private jets: Jet[] = [];
+  private ondes: { mesh: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; t: number; portee: number }[] = [];
   private traces: THREE.InstancedMesh;
   private traceIndex = 0;
   private flashs: THREE.PointLight[] = [];
@@ -192,6 +194,60 @@ export class Effets {
     l.intensity = 900 * taille;
   }
 
+  /** Traînée gagnée à la roulette, émise derrière la voiture. `t` : temps, pour l'arc-en-ciel. */
+  trainer(id: TraineeId, x: number, z: number, cap: number, largeur: number, t: number): void {
+    const c = TRAINEES[id].couleurs;
+    const une = (couleur: number, dx: number, o: Partial<Particule>, lumineux: boolean) => (lumineux ? this.feu : this.fumee).ajouter({
+      x: x + Math.cos(cap) * dx, y: 0.5, z: z - Math.sin(cap) * dx, vx: r(-0.6, 0.6), vy: r(0.6, 1.6), vz: r(-0.6, 0.6),
+      rx: r(0, 3), ry: r(0, 3), vr: r(-3, 3), age: 0, vie: r(0.8, 1.3), taille: r(0.3, 0.55), croissance: 0.7, gravite: -0.2,
+      couleur: new THREE.Color(couleur), rebond: false, ...o,
+    });
+    const hasard = c[Math.floor(Math.random() * c.length)], cote = r(-0.4, 0.4) * largeur;
+    switch (id) {
+      case 'rose': case 'bleue': une(hasard, cote, {}, false); break;
+      case 'bulles': une(hasard, cote, { vy: r(1.5, 3.5), taille: r(0.15, 0.45), croissance: 0.1, gravite: -0.8, vr: 0 }, true); break;
+      case 'confettis': une(hasard, cote, { vx: r(-3, 3), vz: r(-3, 3), vy: r(3, 7), taille: r(0.14, 0.24), croissance: 0, gravite: 9, vr: r(-12, 12), vie: r(1, 1.8), rebond: true }, true); break;
+      case 'feuilles': une(hasard, cote, { vx: r(-2, 2), vz: r(-2, 2), vy: r(1, 4), taille: r(0.2, 0.34), croissance: 0, gravite: 4, vr: r(-6, 6), vie: r(1.4, 2.4), rebond: true }, false); break;
+      case 'flammes': une(hasard, cote, { taille: r(0.4, 0.8), croissance: -0.6, vie: r(0.35, 0.65), gravite: -2 }, true); break;
+      case 'etincelles': une(hasard, cote, { vx: r(-5, 5), vz: r(-5, 5), vy: r(2, 5), taille: r(0.08, 0.17), croissance: 0, gravite: 14, vie: r(0.35, 0.7), rebond: true }, true); break;
+      case 'arcenciel':
+        // six bandes côte à côte, qui restent posées au sol
+        c.forEach((k, i) => une(k, ((i - 2.5) / 6) * largeur * 1.1, { vx: 0, vz: 0, vy: 0, y: 0.18 + Math.sin(t * 9) * 0.03, taille: largeur * 0.2, croissance: 0, gravite: 0, vr: 0, rx: 0, ry: cap, vie: 0.9 }, true));
+        break;
+    }
+  }
+
+  /** Flammes de la nitro. */
+  nitro(x: number, z: number, cap: number): void {
+    const v = r(4, 9);
+    this.feu.ajouter({
+      x: x + r(-0.3, 0.3), y: 0.5, z: z + r(-0.3, 0.3), vx: -Math.sin(cap) * v, vy: r(0, 1), vz: -Math.cos(cap) * v,
+      rx: r(0, 3), ry: r(0, 3), vr: 0, age: 0, vie: r(0.15, 0.35), taille: r(0.4, 0.8), croissance: -1.4, gravite: 0,
+      couleur: new THREE.Color().setHSL(Math.random() < 0.3 ? 0.55 : r(0.05, 0.12), 1, 0.6), rebond: false,
+    });
+  }
+
+  /** Éclats dorés qui filent de (x, z) vers (vx, vz) : pièces attirées, fourgon de la banque. */
+  dorer(x: number, z: number, versX: number, versZ: number, n: number): void {
+    for (let i = 0; i < n; i++) {
+      const vie = r(0.25, 0.4);
+      this.feu.ajouter({
+        x: x + r(-0.4, 0.4), y: r(0.8, 1.4), z: z + r(-0.4, 0.4), vx: ((versX - x) / vie) * 1.15 + r(-2, 2), vy: r(1, 4), vz: ((versZ - z) / vie) * 1.15 + r(-2, 2),
+        rx: r(0, 3), ry: r(0, 3), vr: r(-8, 8), age: 0, vie, taille: r(0.2, 0.35), croissance: 0, gravite: 8,
+        couleur: new THREE.Color(i % 3 ? 0xffc62e : 0xffe27a), rebond: false,
+      });
+    }
+  }
+
+  /** Onde circulaire au sol (impulsion). */
+  onde(x: number, z: number, portee: number, couleur: number): void {
+    const mesh = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 64), new THREE.MeshBasicMaterial({ color: couleur, transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false }));
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(x, 0.6, z);
+    this.groupe.add(mesh);
+    this.ondes.push({ mesh, t: 0, portee });
+  }
+
   /** Bouche d'incendie arrachée : un geyser pendant quelques secondes. */
   geyser(x: number, z: number): void {
     this.jets.push({ x, z, t: 0 });
@@ -258,6 +314,17 @@ export class Effets {
       garde.push(d);
     }
     this.debris = garde;
+    this.ondes = this.ondes.filter((o) => {
+      o.t += dt / 0.6;
+      const k = 1 - (1 - Math.min(1, o.t)) ** 2;
+      o.mesh.scale.setScalar(Math.max(0.01, k * o.portee));
+      o.mesh.material.opacity = 0.8 * (1 - k);
+      if (o.t < 1) return true;
+      this.groupe.remove(o.mesh);
+      o.mesh.geometry.dispose();
+      o.mesh.material.dispose();
+      return false;
+    });
     // geysers
     this.jets = this.jets.filter((j) => {
       j.t += dt;

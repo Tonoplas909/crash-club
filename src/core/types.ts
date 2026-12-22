@@ -14,7 +14,7 @@ export interface Entree {
 
 export type VoitureId = 'citadine' | 'taxi' | 'kart' | 'pickup' | 'muscle' | 'glacier' | 'bus' | 'super';
 export type PoliceId = 'police' | 'quatre' | 'fourgon' | 'char';
-export type ModeleId = VoitureId | PoliceId | 'civile';
+export type ModeleId = VoitureId | PoliceId | 'civile' | 'banque';
 
 export type Role = 'joueur' | 'police' | 'civil';
 
@@ -80,6 +80,10 @@ export interface Vehicule {
   carrefour: [number, number];
   virage: number;
   panique: boolean;
+  /** moteur coupé par une impulsion, secondes restantes (police) */
+  coupe: number;
+  /** frôlement en cours avec le joueur : 0 rien, 1 passé tout près, 2 touché */
+  frole: 0 | 1 | 2;
   /** dernier choc subi (pour ne pas compter deux fois le même) */
   dernierChoc: number;
 }

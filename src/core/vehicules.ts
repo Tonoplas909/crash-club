@@ -90,5 +90,13 @@ export const CIVILE: VehiculeDef = {
   longueur: 4.2, largeur: 1.85, hauteur: 1.45, couleur: 0x8b93a1,
 };
 
+/** Fourgon de la banque : circule comme un civil, mais ne s'arrête pas. Le détruire rapporte des pièces. */
+export const BANQUE: VehiculeDef = {
+  id: 'banque', nom: 'Fourgon de la banque',
+  vitesseMax: 18, acceleration: 8, braquage: 2.2, adherence: 7, masse: 2400, vie: 70,
+  longueur: 5.2, largeur: 2.1, hauteur: 2.3, couleur: 0x3f7a55,
+};
+export const PIECES_BANQUE = 15;
+
 /** Teintes de la circulation. */
 export const COULEURS_CIVILES = [0xd94f45, 0x3c6fd1, 0xe9e4d8, 0x2c2f36, 0x6c8f4e, 0xd9a43c, 0x8a5bb5, 0x5fa8b8, 0xb7bcc6];

@@ -1,3 +1,4 @@
+import { choisirBonus, type BonusId } from './bonus';
 import { bruit, clamp, hash2, rng } from './math';
 
 /**
@@ -14,6 +15,8 @@ import { bruit, clamp, hash2, rng } from './math';
 export const ROUTE = 12;
 export const BLOC = 48;
 export const TROTTOIR = 2.5;
+/** Part des blocs qui ont un bonus sur leur route. */
+const CHANCE_BONUS = 0.55;
 
 export type Quartier = 'centre' | 'ville' | 'banlieue' | 'parc' | 'zone';
 
@@ -58,11 +61,12 @@ export const PROPS: Record<PropType, { rayon: number; masse: number }> = {
   caisse: { rayon: 0.65, masse: 40 },
 };
 
-export type ObjetType = 'piece' | 'cle';
+export type ObjetType = 'piece' | 'cle' | 'bonus';
 
 export interface Objet {
   id: string;
   type: ObjetType;
+  bonus?: BonusId;
   x: number;
   z: number;
 }
@@ -255,8 +259,8 @@ export class Monde {
     const prop = (type: PropType, x: number, z: number, cap = 0, couleur = 0xffffff) => {
       b.props.push({ id: `${bi},${bj},${n++}`, type, x, z, cap, couleur });
     };
-    const objet = (type: ObjetType, x: number, z: number) => {
-      b.objets.push({ id: `${bi},${bj},o${b.objets.length}`, type, x, z });
+    const objet = (type: ObjetType, x: number, z: number, bonus?: BonusId) => {
+      b.objets.push({ id: `${bi},${bj},o${b.objets.length}`, type, x, z, bonus });
     };
     const bat = (x0: number, z0: number, x1: number, z1: number, h: number, type: BatimentType, couleur: number, toit = 0) => {
       b.batiments.push({ x0, z0, x1, z1, h, type, couleur, toit });
@@ -425,6 +429,13 @@ export class Monde {
     if (r() < 0.04) {
       if (routeNord) objet('cle', ix0 + 18, z0 + ROUTE / 2);
       else if (routeOuest) objet('cle', x0 + ROUTE / 2, iz0 + 18);
+    }
+    // bonus au milieu d'un tronçon, un peu du côté sans pièces
+    if (r() < CHANCE_BONUS && (routeNord || routeOuest)) {
+      const type = choisirBonus(r());
+      const d = 8 + r() * 20;
+      if (routeNord) objet('bonus', ix0 + d, z0 + ROUTE / 2 - voie * 0.5, type);
+      else objet('bonus', x0 + ROUTE / 2 - voie * 0.5, iz0 + d, type);
     }
     // mobilier pris dans un bâtiment : retiré
     b.props = b.props.filter((p) => this.libreDans(b, p.x, p.z, PROPS[p.type].rayon * 0.5));

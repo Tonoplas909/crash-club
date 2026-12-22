@@ -217,6 +217,36 @@ export class Son {
     [523, 659, 784, 1047].forEach((f, i) => this.bip(f, i * 0.07, 0.16, 0.1, 'triangle'));
   }
 
+  /** Bonus ramassé. */
+  bonus(): void {
+    if (!this.ctx) return;
+    [392, 587, 784, 1175].forEach((f, i) => this.bip(f, i * 0.05, 0.18, 0.1, 'square'));
+  }
+
+  finBonus(): void {
+    if (!this.ctx) return;
+    this.bip(587, 0, 0.1, 0.06, 'triangle');
+    this.bip(392, 0.09, 0.16, 0.06, 'triangle');
+  }
+
+  /** Frôlement ou dérapage : la note monte avec le combo. */
+  figure(combo: number): void {
+    if (!this.ctx) return;
+    this.bip(520 * 2 ** (Math.min(12, combo) / 12), 0, 0.14, 0.08, 'triangle');
+  }
+
+  /** Cran de la roulette. */
+  cran(): void {
+    if (!this.ctx) return;
+    this.bip(1500, 0, 0.03, 0.05, 'square');
+  }
+
+  /** Lot gagné, plus long pour les lots rares (0 à 3). */
+  lot(rarete: number): void {
+    if (!this.ctx) return;
+    [523, 659, 784, 1047, 1319, 1568, 2093].slice(0, 4 + rarete).forEach((f, i) => this.bip(f, i * 0.09, 0.3, 0.1, 'triangle'));
+  }
+
   etoile(): void {
     if (!this.ctx) return;
     this.bip(740, 0, 0.12, 0.12, 'sawtooth');

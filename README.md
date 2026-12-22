@@ -32,6 +32,13 @@ Freiner à pleine vitesse fait décrocher l'arrière : c'est le dérapage qui pe
 - **Circulation** : les civils roulent à droite et tournent aux carrefours ; percutés, ils s'arrêtent.
 - **Pièces** sur la chaussée et dans les parcs (et 2 par voiture de police détruite), **clés** qui réparent la carrosserie.
 - **Garage de 8 voitures** à acheter avec les pièces : citadine, taxi, kart, pick-up, muscle car, camion de glaces, bus scolaire et supercar. Chacune a sa vitesse, sa reprise, sa maniabilité, sa solidité et son poids (un bus pousse tout, un kart tourne sur place mais casse vite).
+- **Bonus en ville**, déclenchés dès qu'on les touche : nitro, bouclier, aimant, points doublés, mines, impulsion (coupe les moteurs de police proches), géant et faux papiers (une étoile de moins).
+- **Atelier** : cinq améliorations par voiture (moteur, pneus, blindage, pare-buffle, électronique), quatre niveaux chacune.
+- **Roulette** : 24 carrosseries (coccinelle, hot-dog, soucoupe volante, chenille…) et 8 traînées, purement visuelles. 40 pièces le tirage, un gratuit par jour, jamais de doublon, chances affichées. Seules les carrosseries des voitures possédées sont en jeu. Que des pièces gagnées en jouant.
+- **Combo** : police détruite, frôlements et dérapages multiplient les points jusqu'à ×5.
+- **Fourgon de la banque**, signalé par une flèche dorée : 15 pièces si on le détruit.
+- **Missions** : trois en cours, remplacées au fur et à mesure, payées en pièces.
+- **Jour, soir ou nuit** selon la ville.
 - **Score** : 10 points par seconde tenue, plus les voitures de police détruites, le mobilier renversé et les pièces. Record sauvegardé dans le navigateur (`localStorage`).
 - **Son synthétisé** (Web Audio, rien à télécharger) : moteur, pneus, sirènes qui se rapprochent, hélicoptère, chocs et explosions.
 
@@ -42,8 +49,10 @@ Freiner à pleine vitesse fait décrocher l'arrière : c'est le dérapage qui pe
   - `physique.ts` : conduite d'arcade (adhérence latérale, dérapage au frein) et chocs à deux cercles par véhicule (un choc décentré fait pivoter).
   - `ia.ts` : pilotes de la police (anticipation, évitement des murs, marche arrière quand elle est coincée) et des civils (voies, carrefours).
   - `partie.ts` : la partie (étoiles, apparitions, dégâts, explosions, arrestation, score), qui émet des événements pour le son et les effets.
+  - `bonus.ts`, `ameliorations.ts`, `skins.ts` (lots, raretés et tirage de la roulette), `missions.ts`.
   - `vehicules.ts` : le garage, la police et la circulation.
-- `src/game/` : rendu three.js. `ville3d.ts` construit les blocs autour du joueur (sol et bâtiments fusionnés par bloc, mobilier et pièces en `InstancedMesh`), `modeles.ts` les véhicules et le mobilier en low-poly, `effets.ts` les particules, débris et traces de pneus, `session.ts` la partie à l'écran (caméra, interface, pause, fin).
-- `src/ui/menu.ts` : le garage.
+- `src/game/` : rendu three.js. `ville3d.ts` construit les blocs autour du joueur (sol et bâtiments fusionnés par bloc, mobilier et pièces en `InstancedMesh`), `modeles.ts` les véhicules et le mobilier en low-poly, `carrosseries.ts` les carrosseries de la roulette, `vignettes.ts` leurs petites images, `effets.ts` les particules, débris et traces de pneus, `session.ts` la partie à l'écran (caméra, interface, pause, fin).
+- `src/ui/menu.ts` : le garage (voitures, atelier, roulette, missions).
 - `tests/` : `npx vitest run`.
 - `tools/virage.ts` : rayon de virage de chaque voiture, `npx vite-node tools/virage.ts`.
+- `tools/equilibre.ts` : durée, pièces et bonus moyens avec un pilote automatique, `npx vite-node tools/equilibre.ts citadine taxi`.
