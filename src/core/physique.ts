@@ -39,12 +39,14 @@ export function avancer(v: Vehicule, e: Entree, monde: Monde, dt: number, vmax =
   let vl = v.vx * fx + v.vz * fz;
   let vt = v.vx * gx + v.vz * gz;
   v.surHerbe = monde.surHerbe(v.x, v.z);
-  if (v.detruit) e = { gaz: 0, frein: 0.6, direction: 0 };
+  if (v.detruit) e = { gaz: 0, frein: v.role === 'joueur' ? 1.6 : 0.6, direction: 0, arret: true };
   v.entree = e;
 
   const herbe = v.surHerbe && d.masse < 10000;
   const pointe = vmax * (herbe ? 0.72 : 1);
-  if (e.frein > 0) {
+  if (e.arret) {
+    vl -= Math.sign(vl) * Math.min(Math.abs(vl), 20 * e.frein * dt);
+  } else if (e.frein > 0) {
     if (vl > 0.8) vl = Math.max(0, vl - 20 * e.frein * dt);
     else vl = Math.max(-pointe * 0.35, vl - d.acceleration * 0.6 * e.frein * dt);
   } else if (e.gaz > 0) {

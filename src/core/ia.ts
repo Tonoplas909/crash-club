@@ -83,7 +83,7 @@ const droite = (sens: number): [number, number] => {
 };
 
 export function piloterCivil(v: Vehicule, monde: Monde, voisins: Vehicule[], hasard: () => number): Entree {
-  if (v.panique || v.detruit) return { gaz: 0, frein: 1, direction: 0 };
+  if (v.panique || v.detruit) return { gaz: 0, frein: 1, direction: 0, arret: true };
   const [ix, iz] = v.carrefour;
   const [cx, cz] = centreCarrefour(ix, iz);
   const [dx, dz] = DIRS[v.sens];

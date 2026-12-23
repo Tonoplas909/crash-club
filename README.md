@@ -39,6 +39,7 @@ Freiner à pleine vitesse fait décrocher l'arrière : c'est le dérapage qui pe
 - **Fourgon de la banque**, signalé par une flèche dorée : 15 pièces si on le détruit.
 - **Missions** : trois en cours, remplacées au fur et à mesure, payées en pièces.
 - **Jour, soir ou nuit** selon la ville.
+- **Vue à travers les bâtiments** : quand un immeuble cache la voiture, un rond s'ouvre dedans en fondu (`src/game/percee.ts`).
 - **Score** : 10 points par seconde tenue, plus les voitures de police détruites, le mobilier renversé et les pièces. Record sauvegardé dans le navigateur (`localStorage`).
 - **Son synthétisé** (Web Audio, rien à télécharger) : moteur, pneus, sirènes qui se rapprochent, hélicoptère, chocs et explosions.
 

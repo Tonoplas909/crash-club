@@ -466,6 +466,10 @@ export class Session {
     this.camera.lookAt(this.visee.x + sx, 0, this.visee.z + sz);
     this.soleil.position.set(this.visee.x - 50, 110, this.visee.z - 35);
     this.soleil.target.position.set(this.visee.x, 0, this.visee.z);
+    // rond transparent si un bâtiment cache l'avant, le milieu ou l'arrière de la voiture
+    const c = this.camera.position, y = j.def.hauteur * 0.6, [fx, fz] = avant(j), o = j.def.longueur * 0.4;
+    const cachee = [0, o, -o].some((d) => this.monde.masque(c.x, c.y, c.z, j.x + fx * d, y, j.z + fz * d));
+    this.ville.percee.maj(cachee, j.x, y, j.z, this.echelle, this.camera, this.renderer, this.t, dt);
   }
 
   private sons(): void {

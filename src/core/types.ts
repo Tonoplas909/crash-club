@@ -10,6 +10,8 @@ export interface Entree {
   gaz: number;
   frein: number;
   direction: number;
+  /** freine jusqu'à l'arrêt complet, sans repartir en marche arrière */
+  arret?: boolean;
 }
 
 export type VoitureId = 'citadine' | 'taxi' | 'kart' | 'pickup' | 'muscle' | 'glacier' | 'bus' | 'super';

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BLOC, PROPS, ROUTE, TROTTOIR, type Bloc, type Monde, type PropType, type Quartier } from '../core/monde';
 import { Maillage, textureFenetres } from './maillage';
+import { Percee } from './percee';
 import { ORDRE_BONUS, type BonusId } from '../core/bonus';
 import { textureBonus } from './icones';
 import { geometrieCle, geometriePiece, geometrieProp } from './modeles';
@@ -96,6 +97,7 @@ const CAPACITES: Record<PropType, number> = {
 
 export class Ville3D {
   groupe = new THREE.Group();
+  readonly percee = new Percee();
   private blocs = new Map<string, BlocRendu>();
   private file: [number, number][] = [];
   private matSol = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
@@ -113,6 +115,7 @@ export class Ville3D {
 
   constructor(private monde: Monde, private propsTombes: Set<string>, private objetsPris: Set<string>) {
     this.matBat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, map: textureFenetres() });
+    this.percee.equiper(this.matBat);
     for (const t of Object.keys(PROPS) as PropType[]) {
       this.geoProps[t] = geometrieProp(t);
       this.reserves[t] = new Reserve(this.geoProps[t], this.matProp, CAPACITES[t], t !== 'cone');

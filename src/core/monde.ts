@@ -227,6 +227,32 @@ export class Monde {
     return meilleur;
   }
 
+  /** Un bâtiment coupe-t-il la ligne de vue entre deux points (y en hauteur) ? */
+  masque(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
+    const vus = new Set<Bloc>();
+    const pas = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / BLOC));
+    for (let s = 0; s <= pas; s++) {
+      for (const b of this.autour(ax + ((bx - ax) * s) / pas, az + ((bz - az) * s) / pas)) {
+        if (vus.has(b)) continue;
+        vus.add(b);
+        for (const m of b.batiments) {
+          let t0 = 0, t1 = 1;
+          for (const [o, d, mini, maxi] of [[ax, bx - ax, m.x0, m.x1], [ay, by - ay, 0, m.h + 1], [az, bz - az, m.z0, m.z1]]) {
+            if (Math.abs(d) < 1e-9) {
+              if (o < mini || o > maxi) t1 = -1;
+              continue;
+            }
+            const u = (mini - o) / d, v = (maxi - o) / d;
+            t0 = Math.max(t0, Math.min(u, v));
+            t1 = Math.min(t1, Math.max(u, v));
+          }
+          if (t0 < t1) return true;
+        }
+      }
+    }
+    return false;
+  }
+
   /** Point de chaussée le plus proche (sur l'axe d'une route), avec le cap de la route. */
   pointRoute(x: number, z: number): { x: number; z: number; cap: number } | null {
     const bi = Math.round((x - ROUTE / 2) / BLOC), bj = Math.round((z - ROUTE / 2) / BLOC);

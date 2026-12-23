@@ -165,7 +165,7 @@ export class Partie {
       let e: Entree;
       let vmax = v.def.vitesseMax;
       if (v === j) {
-        e = this.etat === 'course' ? entree : { gaz: 0, frein: 1, direction: 0 };
+        e = this.etat === 'course' ? entree : { gaz: 0, frein: 1, direction: 0, arret: true };
         if (this.etat === 'course' && this.actif('nitro') && e.frein === 0) {
           vmax *= 1.4;
           if (vitesse(j) < vmax * 0.95) {
@@ -175,9 +175,9 @@ export class Partie {
         }
       } else if (v.coupe > 0) {
         v.coupe -= dt;
-        e = { gaz: 0, frein: 0.3, direction: 0 };
+        e = { gaz: 0, frein: 0.3, direction: 0, arret: true };
       } else if (v.role === 'police') {
-        e = this.etat === 'course' ? piloterPolice(v, j, this.monde, dt, this.hasard()) : { gaz: 0, frein: 0.5, direction: 0 };
+        e = this.etat === 'course' ? piloterPolice(v, j, this.monde, dt, this.hasard()) : { gaz: 0, frein: 0.8, direction: 0, arret: true };
         const d = Math.hypot(v.x - j.x, v.z - j.z);
         vmax *= boostBase * (1 + clamp((d - 45) / 120, 0, 0.3) + (this.helico ? 0.06 : 0) + (this.etoiles - 1) * 0.015);
       } else e = piloterCivil(v, this.monde, this.vehicules, this.hasard);
